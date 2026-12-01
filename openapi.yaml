@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bayi Yazılımı API
-  version: "1.1.13"
+  version: "1.1.14"
   license:
     name: AGPL-3.0-only
     url: https://github.com/bs-internet/bayiyazilimi/blob/main/LICENSE
@@ -12,6 +12,8 @@ info:
     Bayi Yazılımı'nın REST API'si: ürün, stok, fiyat, sipariş, cari hesap, tanım verileri ve webhook'lar.
     Panelde yapılan her iş (ürün ekleme, stok yazma, sipariş açma, durum değiştirme, tahsilat) API'den de yapılır;
     API panelle **aynı servisleri** kullanır, kurallar (durum geçişleri, kredi limiti, stok) aynıdır.
+    Bayiler için ayrıca kendi hesaplarıyla sınırlı bir **bayi API'si** (`/me`) vardır; kurulu eklentiler (Sevkiyat, Plasiyer,
+    Vitrin) kendi uç noktalarını ekler.
 
     Her kurulum kendi adresinde çalışır: `https://{alanadınız}/api/v1`. Bu belgedeki örnekler `https://ornek.com` kullanır.
 
@@ -45,6 +47,37 @@ info:
     | `accounts:write` | Cari hesap açma / güncelleme |
     | `ledger:write` | Cari hareket yazma (tahsilat, dekont) |
     | `webhooks:manage` | Webhook adreslerini yönetme |
+
+    Kurulu eklentiler kendi yetkilerini ekler (yalnız eklenti kuruluyken vardır). Eklenti uç noktaları ayrıca anahtarın
+    sahibinin panelde aynı işi yapma iznini denetler; izin yoksa `403`.
+
+    | Yetki | Eklenti | Kapsam |
+    |---|---|---|
+    | `shipments:read` | Sevkiyat | Sevkiyat, araç ve dağıtım personeli okuma |
+    | `shipments:write` | Sevkiyat | Sevkiyat oluşturma, yola çıkarma, iptal |
+    | `reps:read` | Plasiyer | Plasiyer, ziyaret, tahsilat, hedef / prim durumu okuma |
+    | `rep-collections:approve` | Plasiyer | Plasiyer tahsilatını onaylama (cariye işler) ya da reddetme |
+    | `storefront:read` | Vitrin | İçerik sayfası, menü ve ana sayfa bölümü okuma |
+    | `storefront:write` | Vitrin | İçerik sayfası ekleme ve güncelleme |
+    | `customers:read` | Vitrin | Vitrin müşterilerini (B2C) okuma |
+
+    ## Bayi API'si (`/me`)
+
+    Bayi, panelin bayi tarafında **Hesabım › Yapay Zekâ Asistanı** ekranından **kendi** anahtarını oluşturur. Bu ekran yalnız
+    yönetici **Ayarlar › API Anahtarları**'ndaki **Bayi asistanı (MCP)** anahtarını açtığında görünür (varsayılan kapalı).
+    Anahtar en çok **1 yıl** geçerlidir; bayi onu aynı ekrandan iptal eder.
+
+    - Bayi anahtarı yalnız `/me` uç noktalarına ve bayi MCP araçlarına girer; yönetici uç noktaları (`/products`, `/orders` …) ona kapalıdır.
+    - Her sorgu bayinin **kendi hesabıyla** sınırlıdır: kendi siparişleri, kendi cari hareketleri, ürünlerde kendi (iskontolu) fiyatı.
+    - Tek yazma işlemi **kayıtlı sepet hazırlamaktır** (`POST /me/carts`). Bayi API'si **sipariş vermez**: bayi siparişi panelde
+      **Kayıtlı Sepetler**'den sepete yükleyip kendisi tamamlar.
+    - Panelde bayi erişimi kapatılırsa bayi anahtarları hemen `403` alır (anahtarlar silinmez). Anahtarın sahibi aktif bir bayi
+      kullanıcısı değilse `401`; kısıtlı (taslak) bayinin anahtarı yalnız okur.
+
+    | Yetki | Kapsam |
+    |---|---|
+    | `dealer:read` | Hesap özeti, ürün fiyat ve stokları, siparişler, cari ekstre |
+    | `dealer:cart` | Kayıtlı sepet hazırlama (sipariş vermez) |
 
     ## Biçimler
 
@@ -103,6 +136,29 @@ info:
     ```
     claude mcp add --transport http bayiyazilimi https://ornek.com/api/mcp --header "Authorization: Bearer 9b1c…|bayi_xxxx"
     ```
+
+    Yönetici araçları: `get_api_info`, `search_products`, `get_product`, `create_product`, `update_product`, `update_prices`,
+    `get_stock`, `set_stock`, `list_orders`, `get_order`, `create_order`, `update_order_status`, `record_invoice`,
+    `list_accounts`, `get_account`, `create_account`, `update_account`, `list_account_transactions`,
+    `record_account_transaction`, `list_categories`, `create_category`, `update_category`, `list_brands`, `create_brand`,
+    `update_brand`, `list_warehouses`, `list_currencies`, `list_carriers`, `list_dealer_groups`.
+
+    **Bayi anahtarı:** `/api/mcp` bayinin kendi anahtarını da kabul eder ve araç setini anahtarın sahibine göre seçer. Bayi
+    asistanı yalnız `/me` uç noktalarını çağıran araçları görür: `get_my_account`, `search_products` (bayinin fiyatıyla),
+    `list_my_orders`, `get_my_order`, `get_my_statement` (`dealer:read`) ve `prepare_cart` (`dealer:cart`). Sipariş veren
+    bayi aracı yoktur; `prepare_cart` kayıtlı sepet hazırlar.
+
+    ```
+    claude mcp add --transport http bayi https://ornek.com/api/mcp --header "Authorization: Bearer 7f3a…|bayi_xxxx"
+    ```
+
+    **Eklenti araçları** (yönetici anahtarı; eklenti kuruluyken ve anahtarda yetkisi varken listelenir):
+
+    | Eklenti | Araçlar |
+    |---|---|
+    | Sevkiyat | `list_shipments`, `get_shipment`, `list_delivery_vehicles`, `list_delivery_drivers`, `create_shipment`, `start_shipment`, `cancel_shipment` |
+    | Plasiyer | `list_reps`, `get_rep`, `list_rep_visits`, `list_rep_collections`, `get_rep_performance`, `approve_rep_collection`, `reject_rep_collection` |
+    | Vitrin | `list_pages`, `get_page`, `create_page`, `update_page`, `list_menu_items`, `list_home_sections`, `list_customers`, `get_customer` |
 servers:
   - url: https://{domain}/api/v1
     variables:
@@ -119,6 +175,22 @@ tags:
   - name: Siparişler
   - name: Cari hesaplar
   - name: Webhook'lar
+  - name: Bayi API
+    description: |
+      Bayinin kendi anahtarıyla (**Hesabım › Yapay Zekâ Asistanı**) çalışan uç noktalar. Her sorgu bayinin hesabıyla sınırlıdır;
+      sipariş verilmez, yalnız kayıtlı sepet hazırlanır. Panelde **Ayarlar › API Anahtarları › Bayi asistanı (MCP)** açık olmalıdır.
+  - name: Sevkiyat eklentisi
+    description: |
+      Yalnız **Sevkiyat** eklentisi (1.1.0+) kurulu ve etkinken vardır: kendi araç ve personeliyle dağıtım turları.
+      Anahtarın yetkisine ek olarak sahibinin paneldeki Sevkiyat izinleri denetlenir.
+  - name: Plasiyer eklentisi
+    description: |
+      Yalnız **Plasiyer** eklentisi (1.1.0+) kurulu ve etkinken vardır: saha satış temsilcileri, ziyaretleri, tahsilatları ve
+      hedef / prim durumu. Anahtarın yetkisine ek olarak sahibinin paneldeki Plasiyer izinleri denetlenir.
+  - name: Vitrin eklentisi
+    description: |
+      Yalnız **Vitrin** eklentisi (1.3.0+) kurulu ve etkinken vardır: içerik sayfaları, menüler, ana sayfa bölümleri ve vitrin
+      müşterileri. Anahtarın yetkisine ek olarak sahibinin paneldeki ilgili izinler denetlenir.
 paths:
   /:
     get:
@@ -138,7 +210,7 @@ paths:
                     type: object
                     properties:
                       name: { type: string }
-                      version: { type: string, example: "1.1.13" }
+                      version: { type: string, example: "1.1.14" }
                       api_version: { type: string, example: v1 }
                       currency: { type: string, example: TRY }
                       token:
@@ -804,7 +876,7 @@ paths:
                 reference: { type: string, maxLength: 100 }
                 date: { type: string, format: date }
                 due_date: { type: string, format: date }
-                description: "{ type: string, maxLength: 255 }"
+                description: { type: string, maxLength: 255 }
       responses:
         "201": { description: "Kaydedildi" }
         "200": { description: "Aynı referansla daha önce kaydedilmiş" }
@@ -838,7 +910,7 @@ paths:
               properties:
                 url: { type: string, format: uri }
                 events: { type: array, items: { type: string } }
-                description: "{ type: string }"
+                description: { type: string }
             example: { url: https://erp.ornek.com/bayi-webhook, events: [order.created, order.status_changed] }
       responses:
         "201":
@@ -880,7 +952,7 @@ paths:
               properties:
                 active: { type: boolean }
                 events: { type: array, items: { type: string } }
-                description: "{ type: [string, \"null\"] }"
+                description: { type: [string, "null"] }
       responses:
         "200": { description: "Güncellendi" }
     delete:
@@ -935,12 +1007,701 @@ paths:
                         error: { type: [string, "null"] }
                         delivered_at: { type: [string, "null"], format: date-time }
                         created_at: { type: string, format: date-time }
+  /me:
+    get:
+      tags: [Bayi API]
+      summary: Hesabım (özet)
+      description: |
+        Bayinin cari hesabı: kod, ünvan, ana para birimi, hesaba özel iskonto ve cari özeti (bakiye, borçlu / alacaklı, çalışma
+        şekli). Vadeli hesapta ayrıca kredi limiti (bayiye gösterim açıksa), risk, kullanılabilir limit ve vadesi geçen borç.
+      operationId: getMyAccount
+      x-ability: dealer:read
+      security: [{ dealer: [] }]
+      responses:
+        "200":
+          description: Hesap özeti
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      code: { type: string }
+                      title: { type: string }
+                      currency: { type: string, example: TRY }
+                      discount_rate: { type: [string, "null"] }
+                      ledger: { $ref: "#/components/schemas/LedgerSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /me/products:
+    get:
+      tags: [Bayi API]
+      summary: Ürünler (bayi fiyatıyla)
+      description: |
+        Bayinin **Sipariş ver** ekranında gördüğü ürünler, ada göre sıralı. `q` ad, stok kodu ya da barkodda arar (stok kodu
+        başta eşleşenler önce), `category` kategori slug'ıyla alt kategoriler dahil süzer. Fiyat bayinin kendi (iskontolu) fiyatıdır,
+        ana para birimindedir; fiyatı gizli ya da sıfır olan üründe `null`. Stok takibi olmayan üründe `stock` null.
+      operationId: listMyProducts
+      x-ability: dealer:read
+      security: [{ dealer: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: category, in: query, description: "Kategori slug", schema: { type: string } }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Ürünler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/DealerProduct" } }
+                  meta:
+                    type: object
+                    properties:
+                      current_page: { type: integer }
+                      last_page: { type: integer }
+                      per_page: { type: integer }
+                      total: { type: integer }
+  /me/orders:
+    get:
+      tags: [Bayi API]
+      summary: Siparişlerim
+      description: Bayinin siparişleri, en yeni önce. `status` sipariş durumunu süzer. Gösterim yönetici API'sinin sipariş gösterimiyle aynıdır.
+      operationId: listMyOrders
+      x-ability: dealer:read
+      security: [{ dealer: [] }]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/OrderStatus" } }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Siparişler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Order" } }
+                  links: { type: object }
+                  meta: { type: object }
+  /me/orders/{number}:
+    get:
+      tags: [Bayi API]
+      summary: Sipariş
+      description: Sipariş numarasıyla bayinin tek siparişi (kalemler, tutarlar, ödeme, kargo takibi, fatura). Başka hesabın siparişi `404` döner.
+      operationId: getMyOrder
+      x-ability: dealer:read
+      security: [{ dealer: [] }]
+      parameters: [{ name: number, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Sipariş
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Order" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /me/transactions:
+    get:
+      tags: [Bayi API]
+      summary: Cari ekstre
+      description: |
+        Bayinin cari ekstresi: özet, yaklaşan / geçen vadeler (`dues.upcoming`, `dues.overdue`) ve ekstre (açılış ve kapanış
+        bakiyesi, borç / alacak toplamı, satırlar). `from` / `to` tarih aralığını belirler. Ekstredeki tutarlar gösterim için
+        biçimlenmiş metindir.
+      operationId: getMyStatement
+      x-ability: dealer:read
+      security: [{ dealer: [] }]
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Ekstre
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      currency: { type: string }
+                      summary: { $ref: "#/components/schemas/LedgerSummary" }
+                      dues: { type: object, description: "overdue, upcoming: id, order, due_date, days, open, open_amount, total" }
+                      statement:
+                        type: object
+                        properties:
+                          opening: { $ref: "#/components/schemas/LedgerSide" }
+                          closing: { $ref: "#/components/schemas/LedgerSide" }
+                          debit_total: { type: string }
+                          credit_total: { type: string }
+                          rows:
+                            type: array
+                            items:
+                              type: object
+                              description: "id, date, due_date, type, type_label, description, debit, credit, balance, order"
+  /me/carts:
+    post:
+      tags: [Bayi API]
+      summary: Kayıtlı sepet hazırla
+      description: |
+        Stok kodu (ya da barkod) ve adetlerden bayinin hesabına **kayıtlı sepet** açar. **Sipariş vermez**: bayi sepeti panelde
+        **Kayıtlı Sepetler**'den yükleyip siparişi kendisi tamamlar. Sipariş ekranının kuralları (satışta mı, sipariş adetleri, stok)
+        uygulanır; eklenemeyen satırlar `failed` içinde sebebiyle döner. Hiçbir satır eklenemezse sepet açılmaz ve `422` döner.
+        `name` boşsa "Asistan sepeti {tarih}" adı verilir.
+      operationId: prepareCart
+      x-ability: dealer:cart
+      security: [{ dealer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                name: { type: string, maxLength: 100 }
+                note: { type: string, maxLength: 1000 }
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [sku, quantity]
+                    properties:
+                      sku: { type: string, description: "Stok kodu ya da barkod" }
+                      quantity: { type: integer, minimum: 1, maximum: 100000 }
+            example:
+              name: Haftalık sipariş
+              lines: [{ sku: B-120, quantity: 10 }, { sku: "8690000000017", quantity: 2 }]
+      responses:
+        "201":
+          description: Kayıtlı sepet hazırlandı
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreparedCart" }
+        "422":
+          description: Doğrulama hatası ya da hiçbir satır eklenemedi (`saved_cart` null, `failed` doludur)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreparedCart" }
+  /shipments:
+    get:
+      tags: [Sevkiyat eklentisi]
+      summary: Sevkiyat listesi
+      description: |
+        Dağıtım turlarını sayfalı listeler (personel, araç ve durak sayılarıyla). `date` tek gün, `date_from` / `date_to` aralık;
+        `status`, `driver_id`, `vehicle_id` ile süzülür. `updated_since` artımlı eşitleme içindir. Panel izni:
+        `panel.sevkiyat.shipments.index`.
+      operationId: listShipments
+      x-ability: shipments:read
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ShipmentStatus" } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: driver_id, in: query, schema: { type: string, format: uuid } }
+        - { name: vehicle_id, in: query, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Sevkiyatlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Shipment" } }
+                  links: { type: object }
+                  meta: { type: object }
+    post:
+      tags: [Sevkiyat eklentisi]
+      summary: Sevkiyat oluştur
+      description: |
+        "Hazırlanıyor" durumundaki siparişlerden **planlanmış** sevkiyat açar; teslimat sırası `orders` dizisinin sırasıdır.
+        Bulunamayan sipariş numarası ya da uygun olmayan sipariş (başka açık sevkiyatta, hazırlanıyor değil) varsa sevkiyat
+        hiç açılmaz (`422`). Personel ve araç aktif olmalıdır. Panel izni: `panel.sevkiyat.shipments.store`.
+      operationId: createShipment
+      x-ability: shipments:write
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planned_date, driver_id, orders]
+              properties:
+                planned_date: { type: string, format: date }
+                driver_id: { type: string, format: uuid, description: "Aktif dağıtım personeli (GET /drivers)" }
+                vehicle_id: { type: [string, "null"], format: uuid, description: "Aktif araç (GET /vehicles)" }
+                note: { type: string, maxLength: 2000 }
+                orders: { type: array, minItems: 1, maxItems: 200, items: { type: string }, description: "Sipariş numaraları, teslimat sırasıyla" }
+            example:
+              planned_date: "2026-12-03"
+              driver_id: 0b8f3c2e-1d4a-4c7b-9e2f-5a6b7c8d9e0f
+              orders: [S2612020014, S2612020017]
+      responses:
+        "201":
+          description: Sevkiyat açıldı (duraklarıyla)
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Shipment" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /shipments/{number}:
+    get:
+      tags: [Sevkiyat eklentisi]
+      summary: Sevkiyat
+      description: Sevkiyat numarasıyla (SV…) tek sevkiyat; `stops` teslimat sırasıyla durakları, sonuçlarını ve siparişlerini içerir. Panel izni `panel.sevkiyat.shipments.show`.
+      operationId: getShipment
+      x-ability: shipments:read
+      parameters: [{ name: number, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Sevkiyat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Shipment" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shipments/{number}/start:
+    post:
+      tags: [Sevkiyat eklentisi]
+      summary: Sevkiyatı yola çıkar
+      description: |
+        Planlanmış sevkiyat **Yolda** olur, siparişleri **Kargoya Verildi** durumuna geçer ve müşterilere bildirim gider. Planlanmış
+        olmayan sevkiyat ya da artık "Hazırlanıyor" olmayan sipariş `422` döner. Panel izni `panel.sevkiyat.shipments.start`.
+      operationId: startShipment
+      x-ability: shipments:write
+      parameters:
+        - { name: number, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Sevkiyat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Shipment" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /shipments/{number}/cancel:
+    post:
+      tags: [Sevkiyat eklentisi]
+      summary: Sevkiyatı iptal et
+      description: Yalnız planlanmış (yola çıkmamış) sevkiyat iptal edilir; siparişlere dokunulmaz, yeni sevkiyata eklenebilirler. Panel izni `panel.sevkiyat.shipments.cancel`.
+      operationId: cancelShipment
+      x-ability: shipments:write
+      parameters:
+        - { name: number, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Sevkiyat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Shipment" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /vehicles:
+    get:
+      tags: [Sevkiyat eklentisi]
+      summary: Araçlar
+      description: Dağıtım araçları (plaka, açıklama, aktif mi); `active` ile süzülür. Araçlar panelden yönetilir. Panel izni `panel.sevkiyat.vehicles.index`.
+      operationId: listVehicles
+      x-ability: shipments:read
+      parameters:
+        - { name: active, in: query, schema: { type: boolean } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": { description: "Araçlar (id, plate, description, active, updated_at)" }
+  /drivers:
+    get:
+      tags: [Sevkiyat eklentisi]
+      summary: Dağıtım personeli
+      description: Dağıtım personeli (ad, e-posta, telefon, aktif mi, açık sevkiyat sayısı); `active` ile süzülür. Panel izni `panel.sevkiyat.drivers.index`.
+      operationId: listDrivers
+      x-ability: shipments:read
+      parameters:
+        - { name: active, in: query, schema: { type: boolean } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": { description: "Personel (id, name, email, phone, active, open_shipments, updated_at)" }
+  /reps:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Plasiyerler
+      description: |
+        Saha satış temsilcileri: iletişim bilgisi, aktiflik, aylık hedef, prim oranı (prim kapalıysa null) ve atanmış bayiler.
+        `q` ad ya da e-postada arar, `active` süzer. Panel izni `panel.plasiyer.reps.index`.
+      operationId: listReps
+      x-ability: reps:read
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: active, in: query, schema: { type: boolean } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Plasiyerler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Rep" } }
+                  links: { type: object }
+                  meta: { type: object }
+  /reps/{id}:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Plasiyer
+      description: Kimliğiyle tek plasiyer ve atanmış bayileri.
+      operationId: getRep
+      x-ability: reps:read
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Plasiyer
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/Rep" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /rep-performance:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Hedef ve prim durumu
+      description: |
+        Seçilen ayda (`month`, YYYY-AA; boşsa bu ay) plasiyer başına bayi ve sipariş sayısı, net satış (KDV / kargo hariç), aylık
+        hedef ve gerçekleşme yüzdesi, onaylı tahsilat, ziyaret sayısı; prim açıksa prim oranı, matrahı ve prim. `rep` tek plasiyere
+        süzer. Panel izni `panel.plasiyer.reports.index`.
+      operationId: getRepPerformance
+      x-ability: reps:read
+      parameters:
+        - { name: month, in: query, schema: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" } }
+        - { name: rep, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Plasiyer başına satır
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rep: { type: object, description: "id, name, email, active" }
+                        accounts: { type: integer }
+                        orders: { type: integer }
+                        sales: { type: string }
+                        target: { type: string }
+                        achievement: { type: [string, "null"] }
+                        collected: { type: string }
+                        visits: { type: integer }
+                        commission_rate: { type: [string, "null"] }
+                        commission_base: { type: [string, "null"] }
+                        commission: { type: [string, "null"] }
+                  meta: { type: object, description: "month, from, to, currency, commission_enabled" }
+  /rep-visits:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Ziyaretler
+      description: Plasiyerlerin bayi ziyaret notları, en yeni önce; `rep` (plasiyer kimliği), `account` (cari kodu) ve `from` / `to` ile süzülür. Panel izni `panel.plasiyer.reports.index`.
+      operationId: listRepVisits
+      x-ability: reps:read
+      parameters:
+        - { name: rep, in: query, schema: { type: string, format: uuid } }
+        - { name: account, in: query, description: "Bayinin cari kodu", schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200": { description: "Ziyaretler (id, rep, account, visited_at, note, location {lat, lng}, created_at)" }
+  /rep-collections:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Tahsilatlar
+      description: |
+        Plasiyerlerin sahada aldığı tahsilatlar. `status` (pending = onay bekliyor, approved, rejected), `rep`, `account` ve tahsilat
+        tarihi (`from` / `to`) ile süzülür. Yalnız onaylanan tahsilat cariye işlenmiştir. Panel izni `panel.plasiyer.collections.index`.
+      operationId: listRepCollections
+      x-ability: reps:read
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }
+        - { name: rep, in: query, schema: { type: string, format: uuid } }
+        - { name: account, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Tahsilatlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RepCollection" } }
+                  links: { type: object }
+                  meta: { type: object }
+  /rep-collections/{id}:
+    get:
+      tags: [Plasiyer eklentisi]
+      summary: Tahsilat
+      operationId: getRepCollection
+      x-ability: reps:read
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Tahsilat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/RepCollection" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /rep-collections/{id}/approve:
+    post:
+      tags: [Plasiyer eklentisi]
+      summary: Tahsilatı onayla
+      description: |
+        Onay bekleyen tahsilatı onaylar ve bayinin carisine alacak olarak işler (çek ise portföye de girer). Bir kez işlenir;
+        sonuçlanmış tahsilat `422` döner. Panel izni `panel.plasiyer.collections.approve`.
+      operationId: approveRepCollection
+      x-ability: rep-collections:approve
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Tahsilat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/RepCollection" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /rep-collections/{id}/reject:
+    post:
+      tags: [Plasiyer eklentisi]
+      summary: Tahsilatı reddet
+      description: Onay bekleyen tahsilatı nedeniyle reddeder; cariye işlenmez, plasiyere bildirilir. Panel izni `panel.plasiyer.collections.reject`.
+      operationId: rejectRepCollection
+      x-ability: rep-collections:approve
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Tahsilat
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/RepCollection" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /storefront/pages:
+    get:
+      tags: [Vitrin eklentisi]
+      summary: İçerik sayfaları
+      description: Vitrinin içerik sayfaları (Hakkımızda, Teslimat …), içerik HTML'iyle; `status` ve `placement` (alt menüdeki yer) ile süzülür. Panel izni `panel.shop.pages.index`.
+      operationId: listStorefrontPages
+      x-ability: storefront:read
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: placement, in: query, schema: { type: string, enum: [footer, corporate, none] } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Sayfalar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StorefrontPage" } }
+                  links: { type: object }
+                  meta: { type: object }
+    post:
+      tags: [Vitrin eklentisi]
+      summary: İçerik sayfası ekle
+      description: |
+        Panel formuyla aynı kurallar ve aynı temizleme (HTML içerik). `status` verilmezse taslak (`passive`), `placement` verilmezse
+        menüde gösterilmez (`none`); `slug` boşsa başlıktan üretilir. Silme yoktur (panelden). Panel izni `panel.shop.pages.store`.
+      operationId: createStorefrontPage
+      x-ability: storefront:write
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/StorefrontPageInput"
+                - { required: [title] }
+      responses:
+        "201":
+          description: Eklendi
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/StorefrontPage" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /storefront/pages/{slug}:
+    parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [Vitrin eklentisi]
+      summary: İçerik sayfası
+      operationId: getStorefrontPage
+      x-ability: storefront:read
+      responses:
+        "200":
+          description: Sayfa
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/StorefrontPage" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Vitrin eklentisi]
+      summary: İçerik sayfasını güncelle
+      description: Yalnız gönderilen alanlar değişir; yeni adres için gövdede `slug` gönderilir. Panel izni `panel.shop.pages.update`.
+      operationId: updateStorefrontPage
+      x-ability: storefront:write
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StorefrontPageInput" }
+      responses:
+        "200":
+          description: Güncellendi
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/StorefrontPage" } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /storefront/menus/{menu}:
+    get:
+      tags: [Vitrin eklentisi]
+      summary: Menü öğeleri
+      description: |
+        Üst menünün (`main`) ya da "Tüm Kategoriler" menüsünün (`category`) öğeleri, ağaç sırasıyla (her üst öğe ve hemen ardından
+        alt öğeleri). Sayfasız. Menü düzenleme panelde kalır. Panel izni `panel.shop.menus.index`.
+      operationId: listStorefrontMenuItems
+      x-ability: storefront:read
+      parameters: [{ name: menu, in: path, required: true, schema: { type: string, enum: [main, category] } }]
+      responses:
+        "200":
+          description: Menü öğeleri
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        menu: { type: string }
+                        parent_id: { type: [string, "null"] }
+                        type: { type: string, description: "category, brand, page, home, products, categories, campaign, new, brands, contact, quote_list, account, link" }
+                        target_id: { type: [string, "null"] }
+                        target_name: { type: [string, "null"], description: "Bağlı kategori / marka / sayfanın adı" }
+                        title: { type: [string, "null"] }
+                        url: { type: [string, "null"] }
+                        is_highlighted: { type: boolean }
+                        align_end: { type: boolean }
+                        new_tab: { type: boolean }
+                        show_children: { type: boolean }
+                        status: { $ref: "#/components/schemas/Status" }
+                        sort_order: { type: integer }
+                        updated_at: { type: string, format: date-time }
+  /storefront/home-sections:
+    get:
+      tags: [Vitrin eklentisi]
+      summary: Ana sayfa bölümleri
+      description: |
+        Vitrin ana sayfasının bölümleri sırasıyla (sayfasız): tür (slider, categories, products, brands, brand_showcase, banner,
+        corporate …), başlık, ayarlar, görsel adresleri, durum. Düzenleme panelde kalır. Panel izni `panel.shop.home-sections.index`.
+      operationId: listStorefrontHomeSections
+      x-ability: storefront:read
+      responses:
+        "200": { description: "Bölümler (id, type, type_label, title, subtitle, settings, image_urls, status, sort_order, summary)" }
+  /storefront/customers:
+    get:
+      tags: [Vitrin eklentisi]
+      summary: Vitrin müşterileri
+      description: |
+        Vitrinden kayıt olan bireysel müşteriler (bayi hesabı olmayan üyeler; e-postasını doğrulamamış üye dahil). `q` ad, e-posta
+        ya da hesap ünvanında arar, `status` üyelik durumunu süzer. Panel izni `panel.members.index`.
+      operationId: listStorefrontCustomers
+      x-ability: customers:read
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 255 } }
+        - { name: status, in: query, schema: { type: string, enum: [active, passive, draft] } }
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Müşteriler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StorefrontCustomer" } }
+                  links: { type: object }
+                  meta: { type: object }
+  /storefront/customers/{id}:
+    get:
+      tags: [Vitrin eklentisi]
+      summary: Vitrin müşterisi
+      description: Kimliğiyle tek müşteri. Cari hesabı varsa `account.code` ile `/accounts/{code}` uç noktasından bakiyesine bakılabilir. Panel izni `panel.members.show`.
+      operationId: getStorefrontCustomer
+      x-ability: customers:read
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Müşteri
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/StorefrontCustomer" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       description: Panel › Ayarlar › API Anahtarları ekranında oluşturulan anahtar.
+    dealer:
+      type: http
+      scheme: bearer
+      description: |
+        Bayinin kendi anahtarı: bayi paneli › Hesabım › Yapay Zekâ Asistanı ekranında oluşturulur, en çok 1 yıl geçerlidir.
+        Yalnız `/me` uç noktalarına ve bayi MCP araçlarına girer.
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -1043,7 +1804,7 @@ components:
         category: { type: string, description: "Kategori slug" }
         brand: { type: string, description: "Marka slug" }
         short_description: { type: string }
-        description: "{ type: string }"
+        description: { type: string }
         compare_price: { $ref: "#/components/schemas/Amount" }
         sale_mode: { type: string, enum: [cart, quote], default: cart }
         status: { $ref: "#/components/schemas/Status" }
@@ -1062,7 +1823,7 @@ components:
         name: { type: string }
         slug: { type: string }
         parent: { type: [string, "null"], description: "Üst kategorinin slug'ı" }
-        description: "{ type: [string, \"null\"] }"
+        description: { type: [string, "null"] }
         status: { $ref: "#/components/schemas/Status" }
         sort_order: { type: integer }
         updated_at: { type: string, format: date-time }
@@ -1072,7 +1833,7 @@ components:
         name: { type: string }
         slug: { type: string }
         parent: { type: [string, "null"], description: "Üst kategori slug" }
-        description: "{ type: string }"
+        description: { type: string }
         status: { $ref: "#/components/schemas/Status" }
         sort_order: { type: integer }
     Brand:
@@ -1081,7 +1842,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         slug: { type: string }
-        description: "{ type: [string, \"null\"] }"
+        description: { type: [string, "null"] }
         status: { $ref: "#/components/schemas/Status" }
         sort_order: { type: integer }
     BrandInput:
@@ -1089,7 +1850,7 @@ components:
       properties:
         name: { type: string }
         slug: { type: string }
-        description: "{ type: string }"
+        description: { type: string }
         status: { $ref: "#/components/schemas/Status" }
     Order:
       type: object
@@ -1148,7 +1909,7 @@ components:
         type: { type: string }
         direction: { type: string, enum: [debit, credit] }
         amount: { type: string }
-        description: "{ type: [string, \"null\"] }"
+        description: { type: [string, "null"] }
         transaction_date: { type: string, format: date }
         due_date: { type: [string, "null"], format: date }
         reference: { type: [string, "null"] }
@@ -1158,8 +1919,176 @@ components:
         id: { type: string, format: uuid }
         url: { type: string }
         events: { type: array, items: { type: string } }
-        description: "{ type: [string, \"null\"] }"
+        description: { type: [string, "null"] }
         active: { type: boolean }
         failure_count: { type: integer }
         last_delivery_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
+    LedgerSide:
+      type: object
+      description: Bakiye ve yönü
+      properties:
+        amount: { type: string, description: "İşaretli tutar (pozitif = bayi borçlu)" }
+        formatted: { type: string, description: "Gösterim için biçimlenmiş mutlak tutar" }
+        side: { type: string, enum: [debit, credit, zero] }
+        side_label: { type: string, example: Borçlu }
+    LedgerSummary:
+      description: |
+        Cari özeti (bayinin gördüğü). Her hesapta `balance`, `amount`, `formatted`, `side`, `side_label`, `terms`, `terms_label`,
+        `term_days`; vadeli (`credit`) hesapta ayrıca kredi alanları. Kredi tutarları biçimlenmiş metindir.
+      allOf:
+        - $ref: "#/components/schemas/LedgerSide"
+        - type: object
+          properties:
+            balance: { type: string }
+            terms: { type: string, enum: [prepaid, credit] }
+            terms_label: { type: string }
+            term_days: { type: [integer, "null"] }
+            show_limit: { type: boolean, description: "Kredi limiti bayiye gösterilsin mi" }
+            credit_limit: { type: [string, "null"] }
+            risk: { type: string }
+            available: { type: [string, "null"] }
+            over_limit: { type: boolean }
+            overdue: { type: [string, "null"], description: "Vadesi geçen borç" }
+            overdue_count: { type: integer }
+            pending_approval: { type: [string, "null"] }
+    DealerProduct:
+      type: object
+      description: Bayinin gördüğü ürün; fiyatlar bayinin kendi (iskontolu) fiyatıdır, ana para biriminde.
+      properties:
+        sku: { type: string }
+        barcode: { type: [string, "null"] }
+        name: { type: string }
+        brand: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        unit: { type: string }
+        price: { type: [string, "null"], description: "KDV hariç; fiyat gizliyse null" }
+        price_with_tax: { type: [string, "null"], description: "KDV dahil" }
+        tax_rate: { type: string }
+        currency: { type: string }
+        stock: { type: [integer, "null"], description: "Stok takibi yoksa null" }
+        min_qty: { type: integer }
+        max_qty: { type: [integer, "null"] }
+        purchasable: { type: boolean, description: "Sepete eklenebilir mi" }
+    PreparedCart:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            saved_cart: { type: [object, "null"], description: "id, name; hiçbir satır eklenemezse null" }
+            added:
+              type: array
+              items: { type: object, properties: { sku: { type: string }, name: { type: string }, quantity: { type: integer } } }
+            failed:
+              type: array
+              items: { type: object, properties: { code: { type: string }, quantity: { type: integer }, reason: { type: string } } }
+            message: { type: string }
+    ShipmentStatus:
+      type: string
+      enum: [planned, on_route, completed, cancelled]
+    Shipment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, example: SV2612030001 }
+        status: { $ref: "#/components/schemas/ShipmentStatus" }
+        status_label: { type: string }
+        planned_date: { type: string, format: date }
+        driver: { type: [object, "null"], description: "id, name" }
+        vehicle: { type: [object, "null"], description: "id, plate, description" }
+        note: { type: [string, "null"] }
+        stops_count: { type: integer }
+        resolved_count: { type: integer, description: "Sonuçlanmış durak sayısı" }
+        started_at: { type: [string, "null"], format: date-time }
+        completed_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        stops:
+          type: array
+          description: Yalnız tekil gösterimde; teslimat sırasıyla
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              sequence: { type: integer }
+              status: { type: string, enum: [pending, delivered, partial, failed] }
+              status_label: { type: string }
+              recipient_name: { type: [string, "null"] }
+              note: { type: [string, "null"] }
+              resolved_at: { type: [string, "null"], format: date-time }
+              order: { type: [object, "null"], description: "Sipariş numarası, müşterisi, adresi" }
+    Rep:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        active: { type: boolean }
+        monthly_target: { type: string }
+        commission_rate: { type: [string, "null"], description: "Prim kapalıysa null" }
+        accounts:
+          type: array
+          items: { type: object, properties: { id: { type: string }, code: { type: string }, title: { type: string } } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RepCollection:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        rep: { type: [object, "null"], description: "id, name" }
+        account: { type: [object, "null"], description: "id, code, title" }
+        amount: { type: string }
+        currency: { type: string }
+        method: { type: string, enum: [cash, bank_transfer, cheque] }
+        method_label: { type: string }
+        collected_on: { type: string, format: date }
+        note: { type: [string, "null"] }
+        cheque: { type: [object, "null"], description: "Çekte: bank, number, due_date, drawer" }
+        status: { type: string, enum: [pending, approved, rejected] }
+        status_label: { type: string }
+        reviewer: { type: [object, "null"], description: "id, name" }
+        reviewed_at: { type: [string, "null"], format: date-time }
+        rejection_reason: { type: [string, "null"] }
+        payment_id: { type: [string, "null"], description: "Onaylanınca cariye işlenen tahsilat kaydı" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StorefrontPage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        slug: { type: string }
+        content: { type: [string, "null"], description: "HTML" }
+        meta_description: { type: [string, "null"] }
+        placement: { type: string, enum: [footer, corporate, none] }
+        status: { $ref: "#/components/schemas/Status" }
+        sort_order: { type: integer }
+        url: { type: string, format: uri }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StorefrontPageInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 255 }
+        slug: { type: string, maxLength: 255 }
+        content: { type: string, description: "HTML; panel editörüyle aynı biçimde temizlenir" }
+        meta_description: { type: string, maxLength: 500 }
+        placement: { type: string, enum: [footer, corporate, none], description: "footer: Müşteri Hizmetleri, corporate: Kurumsal" }
+        status: { $ref: "#/components/schemas/Status" }
+        sort_order: { type: integer, minimum: 0 }
+    StorefrontCustomer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        status: { type: string, enum: [active, passive, draft] }
+        email_verified_at: { type: [string, "null"], format: date-time }
+        marketing_consent_at: { type: [string, "null"], format: date-time, description: "Ticari ileti onayı" }
+        last_login_at: { type: [string, "null"], format: date-time }
+        account: { type: [object, "null"], description: "code, title, type; e-posta doğrulanınca açılır" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
