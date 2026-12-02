@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bayi Yazılımı API
-  version: "1.1.16"
+  version: "1.2.0"
   license:
     name: AGPL-3.0-only
     url: https://github.com/bs-internet/bayiyazilimi/blob/main/LICENSE
@@ -125,7 +125,9 @@ info:
 
     `2xx` dönmeyen gönderim 1 dk, 5 dk, 30 dk, 2 sa ve 6 sa sonra yeniden denenir (toplam 6 deneme). Aynı olay birden çok
     gelebilir; `id` ile tekilleştirin. Olaylar: `order.created`, `order.status_changed`, `order.updated` (yönetici ürün / adet /
-    fiyat / kargoyu değiştirdi; veride `previous_total` ve siparişin güncel hali), `order.paid`, `order.invoiced`,
+    fiyat / kargoyu değiştirdi; veride `previous_total` ve siparişin güncel hali), `order.paid`,
+    `order.payment_status_changed` ("ödendi" dışındaki ödeme durumu değişiklikleri: başarısız, geri alınan, kısmi; veride
+    `previous_payment_status`, `previous_status`, `reason` ve siparişin güncel hali), `order.invoiced`,
     `account.transaction_recorded`, `product.stock_low`, `return.requested`, `quote.requested` (deneme: `ping`).
 
     ## MCP (yapay zekâ asistanları)
@@ -149,6 +151,10 @@ info:
     asistanı yalnız `/me` uç noktalarını çağıran araçları görür: `get_my_account`, `search_products` (bayinin fiyatıyla),
     `list_my_orders`, `get_my_order`, `get_my_statement` (`dealer:read`) ve `prepare_cart` (`dealer:cart`). Sipariş veren
     bayi aracı yoktur; `prepare_cart` kayıtlı sepet hazırlar.
+
+    **Tekrar anahtarı:** yazan araçların şemasında `idempotency_key` vardır ve API'ye `Idempotency-Key` başlığı olarak
+    gider; asistan aynı işlemi yeniden denerken aynı değeri gönderirse işlem 24 saat içinde iki kez yapılmaz.
+    `create_order` ve `collect_order_payment` için zorunludur. Tek HTTP isteğinde en çok 20 JSON-RPC iletisi gönderilir.
 
     ```
     claude mcp add --transport http bayi https://ornek.com/api/mcp --header "Authorization: Bearer 7f3a…|bayi_xxxx"
@@ -212,7 +218,7 @@ paths:
                     type: object
                     properties:
                       name: { type: string }
-                      version: { type: string, example: "1.1.16" }
+                      version: { type: string, example: "1.2.0" }
                       api_version: { type: string, example: v1 }
                       currency: { type: string, example: TRY }
                       token:
