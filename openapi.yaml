@@ -639,7 +639,7 @@ paths:
       operationId: listDealerGroups
       x-ability: accounts:read
       responses:
-        "200": { description: "Bayi grupları (id, name, discount_rate, payment_terms, credit_limit, payment_term_days)" }
+        "200": { description: "Bayi grupları (id, name, discount_rate, payment_terms, credit_limit, payment_term_days, shipping_payer, free_shipping_threshold; kargo alanlarında null = genel kural)" }
   /orders:
     get:
       tags: [Siparişler]
@@ -1986,7 +1986,7 @@ components:
         customer: { type: object }
         billing_address: { type: object }
         shipping_address: { type: object }
-        totals: { type: object, description: "subtotal, tax_total, shipping_total, discount_total, grand_total" }
+        totals: { type: object, description: "subtotal, tax_total, shipping_total, shipping_payer (buyer = siparişe eklendi, seller = ücretsiz, receiver = alıcı ödemeli; toplama eklenmez), discount_total, grand_total" }
         items: { type: array, items: { type: object } }
         shipping: { type: object, description: "carrier, cargo_company, tracking_number" }
         invoice: { type: object, description: "number, invoiced_at" }
@@ -2007,6 +2007,18 @@ components:
         discount_rate: { type: [string, "null"] }
         balance: { type: string, description: "Pozitif = müşteri borçlu" }
         credit: { type: object, description: "payment_terms, limit, term_days; tekil gösterimde risk, available, overdue_amount, overdue_count" }
+        shipping:
+          type: object
+          description: Geçerli kargo kuralı (bayi → bayi grubu → genel) ve hesaba özel değerler
+          properties:
+            payer: { $ref: "#/components/schemas/ShippingPayer" }
+            free_shipping_threshold: { type: string, description: "Ücretsiz kargo eşiği, 0 = eşik yok" }
+            account_payer: { type: [string, "null"], description: "Hesaba özel; null = gruptan" }
+            account_free_shipping_threshold: { type: [string, "null"], description: "Hesaba özel; null = gruptan" }
+    ShippingPayer:
+      type: string
+      enum: [buyer, seller, receiver]
+      description: "Kargoyu kim öder: buyer = ücret siparişe eklenir, seller = ücretsiz (satıcı öder), receiver = alıcı ödemeli (teslimatta)"
     AccountInput:
       type: object
       properties:
@@ -2023,6 +2035,8 @@ components:
         payment_terms: { type: string, enum: [prepaid, credit] }
         credit_limit: { $ref: "#/components/schemas/Amount" }
         payment_term_days: { type: integer }
+        shipping_payer: { type: [string, "null"], enum: [buyer, seller, receiver, null], description: "Bayiye özel kargo kuralı; null = gruptan" }
+        free_shipping_threshold: { type: [number, "null"], minimum: 0, description: "Bayiye özel ücretsiz kargo eşiği; 0 = eşik yok, null = gruptan" }
     AccountTransaction:
       type: object
       properties:
