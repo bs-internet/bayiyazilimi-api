@@ -124,7 +124,8 @@ info:
     ```
 
     `2xx` dönmeyen gönderim 1 dk, 5 dk, 30 dk, 2 sa ve 6 sa sonra yeniden denenir (toplam 6 deneme). Aynı olay birden çok
-    gelebilir; `id` ile tekilleştirin. Olaylar: `order.created`, `order.status_changed`, `order.paid`, `order.invoiced`,
+    gelebilir; `id` ile tekilleştirin. Olaylar: `order.created`, `order.status_changed`, `order.updated` (yönetici ürün / adet /
+    fiyat / kargoyu değiştirdi; veride `previous_total` ve siparişin güncel hali), `order.paid`, `order.invoiced`,
     `account.transaction_recorded`, `product.stock_low`, `return.requested`, `quote.requested` (deneme: `ping`).
 
     ## MCP (yapay zekâ asistanları)
